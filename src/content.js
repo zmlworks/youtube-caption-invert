@@ -1,7 +1,10 @@
-/* 字幕の色を反転 2.4.8
+/* 字幕の色を反転 2.5.0
+ * - 字幕の言語（2.5.0）: X（変更可）で、選んだ言語（投稿者字幕 → 自動生成 → 自動翻訳の順）と「オフ」を順に切り替える。
+ *   ページ側の movie_player（getOption / setOption）を、短いページスクリプト経由で呼ぶ。
  * - 字幕の高さ（2.4.7）: ドラッグした後でも、ポップアップ（またはキー）で高さを変えたら、ドラッグした位置の
  *   字幕を選んだ段階へ移す（「保持」）。もう一度ドラッグすると、またドラッグした位置が優先される。
  *   E / D（変更可）で 1 段ずつ上下でき、値はポップアップと同じ設定（capPos）に保存する。
+ *   ポップアップの「キー」で E / D をまとめて無効にできる。
  * - 反転 / 反転+輪郭 / 二重フチ は CSS（invert.css）で描く。ここではクラスと CSS 変数を切り替えるだけ。
  * - 字幕サイズ: YouTube は .ytp-caption-segment のインライン style に font-size を書き、
  *   プレーヤーのサイズが変わるたびに書き直す。その値を元に倍率をかけて !important で上書きする。
@@ -34,6 +37,29 @@
   const DEFAULT_SHORTCUT = { alt: true, shift: true, ctrl: false, meta: false, key: "i", code: "KeyI" };
   const DEFAULT_UP = { alt: false, shift: false, ctrl: false, meta: false, key: "e", code: "KeyE" };
   const DEFAULT_DOWN = { alt: false, shift: false, ctrl: false, meta: false, key: "d", code: "KeyD" };
+  const DEFAULT_LANG_KEY = { alt: false, shift: false, ctrl: false, meta: false, key: "x", code: "KeyX" };
+  const DEFAULT_LANG_CYCLE = ["ja", "en", "off"];
+  const LANGS = [
+    ["ja", "日本語", "Japanese"],
+    ["en", "英語", "English"],
+    ["ko", "韓国語", "Korean"],
+    ["zh-Hans", "中国語（簡体）", "Chinese (Simplified)"],
+    ["zh-Hant", "中国語（繁体）", "Chinese (Traditional)"],
+    ["es", "スペイン語", "Spanish"],
+    ["fr", "フランス語", "French"],
+    ["de", "ドイツ語", "German"],
+    ["pt", "ポルトガル語", "Portuguese"],
+    ["ru", "ロシア語", "Russian"],
+    ["ar", "アラビア語", "Arabic"],
+    ["hi", "ヒンディー語", "Hindi"],
+    ["it", "イタリア語", "Italian"],
+    ["id", "インドネシア語", "Indonesian"],
+    ["vi", "ベトナム語", "Vietnamese"],
+    ["th", "タイ語", "Thai"],
+    ["tr", "トルコ語", "Turkish"],
+    ["nl", "オランダ語", "Dutch"],
+    ["pl", "ポーランド語", "Polish"],
+  ];
   const POS_MAX = 10;
   const HELD = "data-ytic-held";
   const DEFAULT_FILL = [12, 39, 80];
@@ -53,6 +79,9 @@
     capPos: 1,
     posUpKey: Object.assign({}, DEFAULT_UP),
     posDownKey: Object.assign({}, DEFAULT_DOWN),
+    posKeysOn: true,
+    langKey: Object.assign({}, DEFAULT_LANG_KEY),
+    langCycle: DEFAULT_LANG_CYCLE.slice(),
     lang: "ja",
     videoLayer: false,
     edgeCustom: false,
@@ -119,6 +148,25 @@
     return normShortcut(value);
   }
 
+  function normLangKey(value) {
+    if (value === null) return null;
+    if (!value || typeof value !== "object" || !value.key) return Object.assign({}, DEFAULT_LANG_KEY);
+    return normShortcut(value);
+  }
+
+  function isLangEntry(value) {
+    if (value === "off") return true;
+    if (LANGS.some((row) => row[0] === value)) return true;
+    if (typeof value === "string" && value.slice(0, 3) === "tr:" && LANGS.some((row) => row[0] === value.slice(3))) return true;
+    return false;
+  }
+
+  function normLangCycle(value) {
+    if (!Array.isArray(value)) return DEFAULT_LANG_CYCLE.slice();
+    const out = value.filter(isLangEntry).slice(0, 3);
+    return out.length ? out : DEFAULT_LANG_CYCLE.slice();
+  }
+
   function migrate(data) {
     const fresh = data.settingsRev !== 1;
     const colors = {
@@ -136,6 +184,9 @@
       capPos: normPos(data.capPos),
       posUpKey: normPosKey(data.posUpKey, DEFAULT_UP),
       posDownKey: normPosKey(data.posDownKey, DEFAULT_DOWN),
+      posKeysOn: data.posKeysOn !== false,
+      langKey: normLangKey(data.langKey),
+      langCycle: normLangCycle(data.langCycle),
       videoLayer: data.videoLayer === true,
       settingsRev: 1,
       lang: data.lang === "en" ? "en" : "ja",
@@ -183,6 +234,9 @@
     state.capPos = next.capPos;
     state.posUpKey = next.posUpKey;
     state.posDownKey = next.posDownKey;
+    state.posKeysOn = next.posKeysOn;
+    state.langKey = next.langKey;
+    state.langCycle = next.langCycle;
     state.lang = next.lang;
     state.videoLayer = next.videoLayer;
     state.edgeCustom = next.edgeCustom;
@@ -598,7 +652,254 @@
   if (document.body) startWatching();
   else document.addEventListener("DOMContentLoaded", startWatching, { once: true });
 
+
+  /* ---------- 字幕の言語切り替え（2.5.0） ---------- */
+
+  function injectCapBridge() {
+    try {
+      if (!chrome.runtime || typeof chrome.runtime.getURL !== "function") return;
+      if (document.documentElement.dataset.yticCap === "1") return;
+      document.documentElement.dataset.yticCap = "1";
+      const s = document.createElement("script");
+      s.src = chrome.runtime.getURL("page.js");
+      s.addEventListener("load", () => s.remove());
+      (document.documentElement || document.head).appendChild(s);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  injectCapBridge();
+
+  function langFamily(code) {
+    const c = String(code || "").toLowerCase();
+    if (c === "zh-hans" || c === "zh-cn" || c === "zh-sg" || c === "zh-chs") return "zh-hans";
+    if (c === "zh-hant" || c === "zh-tw" || c === "zh-hk" || c === "zh-mo" || c === "zh-cht") return "zh-hant";
+    return c.split("-")[0];
+  }
+
+  function langMatches(a, b) {
+    if (!a || !b) return false;
+    const x = String(a).toLowerCase();
+    const y = String(b).toLowerCase();
+    if (x === y) return true;
+    if (x.indexOf(y + "-") === 0 || y.indexOf(x + "-") === 0) return true;
+    return langFamily(x) === langFamily(y);
+  }
+
+  function isAsr(track) {
+    if (!track) return false;
+    const vss = track.vss_id || track.vssId || "";
+    return track.kind === "asr" || String(vss).indexOf("a.") === 0;
+  }
+
+  function translationOf(track) {
+    return (track && (track.translationLanguage || track.translation_language)) || null;
+  }
+
+  function isTranslateable(track) {
+    return track && track.is_translateable !== false && track.isTranslatable !== false;
+  }
+
+  function pickTrack(list, code) {
+    const matches = (list || []).filter((t) => langMatches(t.languageCode, code));
+    return matches.find((t) => !isAsr(t)) || matches.find((t) => isAsr(t)) || null;
+  }
+
+  function bestSource(list, exclude) {
+    const usable = (list || []).filter((t) => isTranslateable(t) && (!exclude || !langMatches(t.languageCode, exclude)));
+    const uploader = usable.filter((t) => !isAsr(t));
+    const def = uploader.find((t) => t.is_default || t.isDefault);
+    if (def) return def;
+    if (uploader.length) return uploader[0];
+    return usable.find((t) => isAsr(t)) || null;
+  }
+
+  function canTranslateTo(langs, code) {
+    if (!langs || !langs.length) return true;
+    return langs.some((l) => langMatches(l.languageCode || l.code, code));
+  }
+
+  function entryCode(entry) {
+    return entry.slice(0, 3) === "tr:" ? entry.slice(3) : entry;
+  }
+
+  function isTrEntry(entry) {
+    return typeof entry === "string" && entry.slice(0, 3) === "tr:";
+  }
+
+  function langName(code) {
+    const row = LANGS.find((item) => item[0] === code);
+    if (!row) return code;
+    return state.lang === "en" ? row[2] : row[1];
+  }
+
+  function entryLabel(entry) {
+    if (entry === "off") return state.lang === "en" ? "Off" : "オフ";
+    const tr = isTrEntry(entry);
+    const name = langName(entryCode(entry));
+    if (!tr) return name;
+    return state.lang === "en" ? name + " (auto-translate)" : name + "（自動翻訳）";
+  }
+
+  function buildTrack(source, translationCode) {
+    const track = {
+      languageCode: source.languageCode,
+      languageName: source.languageName || source.displayName || "",
+      kind: source.kind || "",
+      vss_id: source.vss_id || source.vssId || "",
+    };
+    if (translationCode) {
+      track.translationLanguage = { languageCode: translationCode, languageName: langName(translationCode) };
+    }
+    return track;
+  }
+
+  function resolveEntry(entry, list, langs) {
+    if (entry === "off") return { ok: true, track: {} };
+    const forceTr = isTrEntry(entry);
+    const code = entryCode(entry);
+    if (!forceTr) {
+      const native = pickTrack(list, code);
+      if (native) return { ok: true, track: buildTrack(native) };
+    }
+    const src = bestSource(list, code);
+    if (src && canTranslateTo(langs, code)) return { ok: true, track: buildTrack(src, code) };
+    return { ok: false };
+  }
+
+  function matchCycleIndex(cycle, track) {
+    const off = !track || !track.languageCode;
+    const tr = translationOf(track);
+    for (let i = 0; i < cycle.length; i++) {
+      const entry = cycle[i];
+      if (entry === "off") {
+        if (off) return i;
+        continue;
+      }
+      if (off) continue;
+      const code = entryCode(entry);
+      if (isTrEntry(entry)) {
+        if (tr && langMatches(tr.languageCode, code)) return i;
+      } else if (tr && langMatches(tr.languageCode, code)) {
+        const hasTr = cycle.some((item) => isTrEntry(item) && langMatches(entryCode(item), code));
+        if (!hasTr) return i;
+      } else if (!tr && langMatches(track.languageCode, code)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  function pagePlayer() {
+    const el = document.getElementById("movie_player") || document.querySelector(".html5-video-player");
+    if (!el) return null;
+    if (typeof el.getOption === "function") return el;
+    try {
+      if (el.wrappedJSObject && typeof el.wrappedJSObject.getOption === "function") return el.wrappedJSObject;
+    } catch (e) {
+      /* ignore */
+    }
+    return null;
+  }
+
+  function runCap(player, op, track) {
+    try {
+      if (typeof player.loadModule === "function") player.loadModule("captions");
+      if (op === "list") {
+        return {
+          ok: true,
+          list: player.getOption("captions", "tracklist") || [],
+          track: player.getOption("captions", "track") || {},
+          langs: player.getOption("captions", "translationLanguages") || [],
+        };
+      }
+      if (op === "set") {
+        player.setOption("captions", "track", track || {});
+        return { ok: true };
+      }
+    } catch (e) {
+      return { ok: false };
+    }
+    return { ok: false };
+  }
+
+  let capReqId = 0;
+
+  function capRequest(op, track) {
+    const direct = pagePlayer();
+    if (direct) return Promise.resolve(runCap(direct, op, track));
+    return new Promise((resolve) => {
+      const id = ++capReqId;
+      const timer = setTimeout(() => {
+        window.removeEventListener("message", onMsg);
+        resolve({ ok: false });
+      }, 400);
+      function onMsg(event) {
+        if (event.source !== window || !event.data || event.data.source !== "ytic-cap-res" || event.data.id !== id) return;
+        clearTimeout(timer);
+        window.removeEventListener("message", onMsg);
+        resolve(event.data);
+      }
+      window.addEventListener("message", onMsg);
+      window.postMessage({ source: "ytic-cap-req", id: id, op: op, track: track || {} }, "*");
+    });
+  }
+
+  let cycling = false;
+
+  function cycleLang() {
+    if (cycling) return;
+    cycling = true;
+    function readList(left) {
+      return capRequest("list").then((data) => {
+        if (data && data.ok && ((data.list && data.list.length) || left <= 1)) return data;
+        return new Promise((resolve) => setTimeout(resolve, 200)).then(() => readList(left - 1));
+      });
+    }
+    readList(4).then((data) => {
+      if (!data || !data.ok) {
+        cycling = false;
+        return;
+      }
+      const list = data.list || [];
+      const current = data.track || {};
+      const langs = data.langs || [];
+      const cycle = state.langCycle || [];
+      if (!cycle.length) {
+        cycling = false;
+        return;
+      }
+      const from = matchCycleIndex(cycle, current);
+      const tries = [];
+      for (let i = 1; i <= cycle.length; i++) {
+        const entry = cycle[(from + i) % cycle.length];
+        const resolved = resolveEntry(entry, list, langs);
+        if (!resolved.ok) continue;
+        tries.push({ entry: entry, track: resolved.track });
+      }
+      function applyNext(index) {
+        if (index >= tries.length) {
+          cycling = false;
+          return;
+        }
+        capRequest("set", tries[index].track).then((res) => {
+          if (res && res.ok) {
+            showBadge(entryLabel(tries[index].entry));
+            cycling = false;
+            return;
+          }
+          applyNext(index + 1);
+        }).catch(() => applyNext(index + 1));
+      }
+      applyNext(0);
+    }).catch(() => {
+      cycling = false;
+    });
+  }
+
   /* ---------- ショートカット ---------- */
+
 
   function matchShortcut(event) {
     const shortcut = state.shortcut;
@@ -674,8 +975,8 @@
   let badge = null;
   let badgeTimer = 0;
 
-  function showBadge(pos) {
-    const player = captionPlayer() || activePlayer();
+  function showBadge(text) {
+    const player = captionPlayer() || activePlayer() || document.getElementById("movie_player") || document.querySelector(".html5-video-player");
     if (!player) return;
     if (!badge) {
       badge = document.createElement("div");
@@ -683,7 +984,7 @@
       badge.setAttribute("aria-live", "polite");
     }
     if (badge.parentNode !== player) player.appendChild(badge);
-    badge.textContent = (state.lang === "en" ? "Caption height " : "字幕の高さ ") + pos + "/" + POS_MAX;
+    badge.textContent = text;
     badge.classList.add("ytic-badge-on");
     if (badgeTimer) clearTimeout(badgeTimer);
     badgeTimer = setTimeout(() => {
@@ -699,7 +1000,7 @@
     state.capPos = next;
     if (drag.sig) drag.held = true;
     apply();
-    showBadge(next);
+    showBadge((state.lang === "en" ? "Caption height " : "字幕の高さ ") + next + "/" + POS_MAX);
     // 押しっぱなし（キーリピート）で毎回保存すると、全タブが毎回読み直すので、まとめて保存する（2.4.8）。
     pendingPos = next;
     if (!posSaveTimer) posSaveTimer = setTimeout(flushPos, 300);
@@ -734,12 +1035,21 @@
   document.addEventListener(
     "keydown",
     (event) => {
-      if (state.enabled === true && watched.size && !event.isComposing) {
+      if (state.enabled === true && state.posKeysOn && watched.size && !event.isComposing) {
         const dir = matchKey(event, state.posUpKey) ? 1 : matchKey(event, state.posDownKey) ? -1 : 0;
         if (dir && !isTyping(event) && captionPlayer()) {
           event.preventDefault();
           event.stopPropagation();
           stepHeight(dir);
+          return;
+        }
+      }
+      if (matchKey(event, state.langKey) && !event.repeat && !event.isComposing && !isTyping(event)) {
+        const p = document.getElementById("movie_player") || document.querySelector(".html5-video-player");
+        if (p) {
+          event.preventDefault();
+          event.stopPropagation();
+          cycleLang();
           return;
         }
       }

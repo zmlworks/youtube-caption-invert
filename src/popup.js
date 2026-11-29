@@ -10,6 +10,9 @@ const fontPct = document.getElementById("fontPct");
 const capPos = document.getElementById("capPos");
 const posUpBtn = document.getElementById("posUpKey");
 const posDownBtn = document.getElementById("posDownKey");
+const posKeysOn = document.getElementById("posKeysOn");
+const langKeyBtn = document.getElementById("langKey");
+const langSlots = [0, 1, 2].map((i) => document.getElementById("langSlot" + i));
 const videoLayer = document.getElementById("videoLayer");
 const edgeCustom = document.getElementById("edgeCustom");
 const edgeColors = document.getElementById("edgeColors");
@@ -37,7 +40,11 @@ const TEXT = {
     capPosTop: "10（いちばん上）",
     posUp: "高さを 1 段上げるキー",
     posDown: "高さを 1 段下げるキー",
-    posKeyHint: "クリックしてキーを押す（Backspace で解除）",
+    posKeysOnTitle: "高さ変更キーを使う",
+    langKey: "字幕の言語を切り替えるキー",
+    langUnused: "（使わない）",
+    langOff: "オフ",
+    langAuto: "（自動翻訳）",
     keyNone: "なし",
     edgeColor: "二重フチの色を指定",
     recording: "キー",
@@ -61,7 +68,11 @@ const TEXT = {
     capPosTop: "10 (top)",
     posUp: "Key: caption up 1 step",
     posDown: "Key: caption down 1 step",
-    posKeyHint: "Click, then press a key (Backspace clears)",
+    posKeysOnTitle: "Enable caption-height keys",
+    langKey: "Key: cycle caption language",
+    langUnused: "(unused)",
+    langOff: "Off",
+    langAuto: " (auto-translate)",
     keyNone: "None",
     edgeColor: "Set double-outline colors",
     recording: "Key",
@@ -72,11 +83,36 @@ const MID = [205, 225, 255];
 let shortcut = { alt: true, shift: true, ctrl: false, meta: false, key: "i", code: "KeyI" };
 const DEFAULT_UP = { alt: false, shift: false, ctrl: false, meta: false, key: "e", code: "KeyE" };
 const DEFAULT_DOWN = { alt: false, shift: false, ctrl: false, meta: false, key: "d", code: "KeyD" };
+const DEFAULT_LANG_KEY = { alt: false, shift: false, ctrl: false, meta: false, key: "x", code: "KeyX" };
+const DEFAULT_LANG_CYCLE = ["ja", "en", "off"];
+const LANGS = [
+  ["ja", "日本語", "Japanese"],
+  ["en", "英語", "English"],
+  ["ko", "韓国語", "Korean"],
+  ["zh-Hans", "中国語（簡体）", "Chinese (Simplified)"],
+  ["zh-Hant", "中国語（繁体）", "Chinese (Traditional)"],
+  ["es", "スペイン語", "Spanish"],
+  ["fr", "フランス語", "French"],
+  ["de", "ドイツ語", "German"],
+  ["pt", "ポルトガル語", "Portuguese"],
+  ["ru", "ロシア語", "Russian"],
+  ["ar", "アラビア語", "Arabic"],
+  ["hi", "ヒンディー語", "Hindi"],
+  ["it", "イタリア語", "Italian"],
+  ["id", "インドネシア語", "Indonesian"],
+  ["vi", "ベトナム語", "Vietnamese"],
+  ["th", "タイ語", "Thai"],
+  ["tr", "トルコ語", "Turkish"],
+  ["nl", "オランダ語", "Dutch"],
+  ["pl", "ポーランド語", "Polish"],
+];
 let posUpKey = Object.assign({}, DEFAULT_UP);
 let posDownKey = Object.assign({}, DEFAULT_DOWN);
+let langKey = Object.assign({}, DEFAULT_LANG_KEY);
+let langCycle = DEFAULT_LANG_CYCLE.slice();
 let lang = "ja";
 let recording = false;
-let posRecording = null; // 記録中の高さキーのボタン（posUpBtn / posDownBtn）
+let posRecording = null; // 記録中のキーのボタン（高さ / 言語）
 let posStoppedAt = 0;
 
 function normWeight(value) {
@@ -137,6 +173,62 @@ function normPosKey(value, fallback) {
   return normShortcut(value);
 }
 
+function normLangKey(value) {
+  if (value === null) return null;
+  if (!value || typeof value !== "object" || !value.key) return Object.assign({}, DEFAULT_LANG_KEY);
+  return normShortcut(value);
+}
+
+function isLangEntry(value) {
+  if (value === "off") return true;
+  if (LANGS.some((row) => row[0] === value)) return true;
+  if (typeof value === "string" && value.slice(0, 3) === "tr:" && LANGS.some((row) => row[0] === value.slice(3))) return true;
+  return false;
+}
+
+function normLangCycle(value) {
+  if (!Array.isArray(value)) return DEFAULT_LANG_CYCLE.slice();
+  const out = value.filter(isLangEntry).slice(0, 3);
+  return out.length ? out : DEFAULT_LANG_CYCLE.slice();
+}
+
+function langLabel(entry) {
+  const text = TEXT[lang] || TEXT.ja;
+  if (!entry) return text.langUnused;
+  if (entry === "off") return text.langOff;
+  const tr = entry.slice(0, 3) === "tr:";
+  const code = tr ? entry.slice(3) : entry;
+  const row = LANGS.find((item) => item[0] === code);
+  const name = row ? (lang === "en" ? row[2] : row[1]) : code;
+  return tr ? name + text.langAuto : name;
+}
+
+function fillLangSlots() {
+  const text = TEXT[lang] || TEXT.ja;
+  const options = [{ value: "", label: text.langUnused }, { value: "off", label: text.langOff }];
+  LANGS.forEach((row) => {
+    options.push({ value: row[0], label: langLabel(row[0]) });
+    options.push({ value: "tr:" + row[0], label: langLabel("tr:" + row[0]) });
+  });
+  langSlots.forEach((sel, i) => {
+    const cur = langCycle[i] || "";
+    sel.textContent = "";
+    options.forEach((opt) => {
+      if (opt.value === "" && i < 2) return; // 1・2 番目は空にしない
+      const node = document.createElement("option");
+      node.value = opt.value;
+      node.textContent = opt.label;
+      sel.appendChild(node);
+    });
+    sel.value = isLangEntry(cur) || cur === "" ? cur : "";
+    if (sel.value !== cur && cur) sel.selectedIndex = 0;
+  });
+}
+
+function readLangCycle() {
+  return normLangCycle(langSlots.map((sel) => sel.value));
+}
+
 function sameKey(a, b) {
   return !!a && !!b && a.alt === b.alt && a.shift === b.shift && a.ctrl === b.ctrl && a.meta === b.meta && (a.code && b.code ? a.code === b.code : a.key === b.key);
 }
@@ -170,6 +262,9 @@ function migrate(data) {
     capPos: normPos(data.capPos),
     posUpKey: normPosKey(data.posUpKey, DEFAULT_UP),
     posDownKey: normPosKey(data.posDownKey, DEFAULT_DOWN),
+    posKeysOn: data.posKeysOn !== false,
+    langKey: normLangKey(data.langKey),
+    langCycle: normLangCycle(data.langCycle),
     videoLayer: data.videoLayer === true,
     settingsRev: 1,
     lang: data.lang === "en" ? "en" : "ja",
@@ -217,14 +312,21 @@ function applyLang() {
   const fontOff = fontPct.querySelector('option[value="100"]');
   if (fontOff) fontOff.textContent = text.fontOff;
   if (recording) shortcutBtn.textContent = text.recording;
+  const keysLabel = posKeysOn.closest("label");
+  if (keysLabel) keysLabel.title = text.posKeysOnTitle;
+  posKeysOn.setAttribute("aria-label", text.posKeysOnTitle);
+  langSlots.forEach((sel, i) => sel.setAttribute("aria-label", (lang === "en" ? "Language " : "言語 ") + (i + 1)));
+  fillLangSlots();
   paintPosKeys();
 }
 
 function paintPosKeys() {
   const text = TEXT[lang] || TEXT.ja;
+  document.querySelector(".poskeys").classList.toggle("is-off", !posKeysOn.checked);
   [
     [posUpBtn, posUpKey],
     [posDownBtn, posDownKey],
+    [langKeyBtn, langKey],
   ].forEach(([btn, key]) => {
     if (posRecording === btn) {
       btn.textContent = text.recording;
@@ -278,6 +380,9 @@ function paint(data) {
   capPos.value = String(next.capPos);
   posUpKey = next.posUpKey;
   posDownKey = next.posDownKey;
+  posKeysOn.checked = next.posKeysOn;
+  langKey = next.langKey;
+  langCycle = next.langCycle;
   videoLayer.checked = next.videoLayer;
   edgeCustom.checked = next.edgeCustom;
   next.fill.forEach((channel, i) => {
@@ -305,6 +410,9 @@ function save(extra) {
         capPos: normPos(capPos.value),
         posUpKey: posUpKey,
         posDownKey: posDownKey,
+        posKeysOn: posKeysOn.checked,
+        langKey: langKey,
+        langCycle: readLangCycle(),
         videoLayer: videoLayer.checked,
         edgeCustom: edgeCustom.checked,
         fill: readRgb(fillInputs, [12, 39, 80]),
@@ -363,7 +471,7 @@ function stopPosRecord() {
   paintPosKeys();
 }
 
-// 高さキーの記録: クリック → キーを押す（例 E、Shift+E）。Backspace / Delete で解除、Esc で取り消し。
+// キーの記録: クリック → キーを押す（例 E、Shift+E、X）。Backspace / Delete で解除、Esc で取り消し。
 function onPosRecord(event) {
   event.preventDefault();
   event.stopPropagation();
@@ -385,13 +493,13 @@ function onPosRecord(event) {
       code: event.code,
     });
   }
-  if (btn === posUpBtn) {
-    posUpKey = key;
-    if (sameKey(key, posDownKey)) posDownKey = null; // 同じキーを両方に割り当てない
-  } else {
-    posDownKey = key;
-    if (sameKey(key, posUpKey)) posUpKey = null;
-  }
+  if (btn === posUpBtn) posUpKey = key;
+  else if (btn === posDownBtn) posDownKey = key;
+  else langKey = key;
+  // 同じキーを複数の割り当てに使わない
+  if (btn !== posUpBtn && sameKey(key, posUpKey)) posUpKey = null;
+  if (btn !== posDownBtn && sameKey(key, posDownKey)) posDownKey = null;
+  if (btn !== langKeyBtn && sameKey(key, langKey)) langKey = null;
   stopPosRecord();
   save();
 }
@@ -442,6 +550,14 @@ edgeCustom.addEventListener("change", () => {
 weight.addEventListener("change", () => save());
 fontPct.addEventListener("change", () => save());
 capPos.addEventListener("change", () => save());
+posKeysOn.addEventListener("change", () => {
+  paintPosKeys();
+  save();
+});
+langSlots.forEach((sel) => sel.addEventListener("change", () => {
+  langCycle = readLangCycle();
+  save();
+}));
 videoLayer.addEventListener("change", () => save());
 strokeWidth.addEventListener("change", () => {
   strokeWidth.value = String(normWidth(strokeWidth.value));
@@ -463,6 +579,7 @@ langInput.addEventListener("change", () => {
 });
 posUpBtn.addEventListener("click", (event) => startPosRecord(posUpBtn, event));
 posDownBtn.addEventListener("click", (event) => startPosRecord(posDownBtn, event));
+langKeyBtn.addEventListener("click", (event) => startPosRecord(langKeyBtn, event));
 shortcutBtn.addEventListener("click", () => {
   stopPosRecord();
   recording = true;

@@ -2,10 +2,10 @@
 
 *Firefox add-on that renders YouTube captions with inverted colors / custom edges, size and position.*
 
-**Firefox Add-ons (AMO):** [youtube-caption-invert](https://addons.mozilla.org/firefox/addon/youtube-caption-invert/) （公開中のバージョン / live version: 2.4.3）
+**Firefox Add-ons (AMO):** [youtube-caption-invert](https://addons.mozilla.org/firefox/addon/youtube-caption-invert/) （公開中のバージョン / live version: 2.4.8。このリポジトリの最新は 2.5.0）
 
 YouTube の字幕を反転色・二重フチなどの見やすいスタイルで表示する Firefox 拡張機能です。
-ポップアップから字幕の色・サイズ・高さ（10 段階）などを設定でき、開いているタブにすぐ反映されます。
+ポップアップから字幕の色・サイズ・高さ（10 段階）などを設定でき、開いているタブにすぐ反映されます。X キー（変更可）で字幕の言語を切り替えられます。
 
 ## 構成
 - `src/` … 拡張機能本体（manifest.json, content.js, invert.css, popup.*）
