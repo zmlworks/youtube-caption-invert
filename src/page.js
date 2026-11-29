@@ -43,6 +43,8 @@
     if (event.source !== window) return;
     const data = event.data;
     if (!data || data.source !== "ytic-cap-req") return;
+    window.__yticCapCount = (window.__yticCapCount || 0) + 1;
+    document.documentElement.dataset.yticCapCount = String(window.__yticCapCount);
     const result = run(data.op, data.track);
     result.source = "ytic-cap-res";
     result.id = data.id;

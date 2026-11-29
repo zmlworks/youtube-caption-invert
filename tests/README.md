@@ -6,3 +6,5 @@ YouTube のプレイヤーコード（base.js 等）、取得した HTML/JSON/�
 - `test247.mjs` … 2.4.7 の確認（ドラッグ後のポップアップ変更、E / D キー、ポップアップのキー記録とスクリーンショット）。`playwright` が使える場所で `node test247.mjs`（`SRC`、`SHOTS` 環境変数で場所を変更可）。
 - `test248.mjs` … 2.4.8 の確認（字幕オフのときは E / D を素通し、キーリピートの保存まとめ、shadow DOM の入力欄、移行で全設定を書かない、ポップアップは変えた項目だけ保存）。`node test248.mjs`。
 - `test250.mjs` … 2.5.0 の確認（高さキーの一括オンオフ、言語切り替え、説明文の削除、ポップアップの行が増えていないこと）。`node test250.mjs`。
+- `test251.mjs` … 2.5.1 の確認（zip/ソースを本物の Firefox 拡張として読み込み、隔離空間＋`page.js` 経由で X が言語を切り替えること。可能なら実際の YouTube でも確認。`YT=0` でモックのみ）。`node test251.mjs`。
+- `rdp-addon.mjs` … test251 が Firefox に一時アドオンを入れるための補助。

@@ -1,6 +1,6 @@
-/* 字幕の色を反転 2.5.0
- * - 字幕の言語（2.5.0）: X（変更可）で、選んだ言語（投稿者字幕 → 自動生成 → 自動翻訳の順）と「オフ」を順に切り替える。
- *   ページ側の movie_player（getOption / setOption）を、短いページスクリプト経由で呼ぶ。
+/* 字幕の色を反転 2.5.1
+ * - 字幕の言語（2.5.0 / 2.5.1）: X（変更可）で、選んだ言語（投稿者字幕 → 自動生成 → 自動翻訳の順）と「オフ」を順に切り替える。
+ *   ページ側の movie_player（getOption / setOption）は、必ず短いページスクリプト経由で呼ぶ（拡張の隔離空間から wrappedJSObject で直接呼ぶと、トラック一覧が空になる）。
  * - 字幕の高さ（2.4.7）: ドラッグした後でも、ポップアップ（またはキー）で高さを変えたら、ドラッグした位置の
  *   字幕を選んだ段階へ移す（「保持」）。もう一度ドラッグすると、またドラッグした位置が優先される。
  *   E / D（変更可）で 1 段ずつ上下でき、値はポップアップと同じ設定（capPos）に保存する。
@@ -827,14 +827,20 @@
   let capReqId = 0;
 
   function capRequest(op, track) {
-    const direct = pagePlayer();
-    if (direct) return Promise.resolve(runCap(direct, op, track));
+    // 本物の拡張では隔離空間から player API を直接呼ばない。
+    // wrappedJSObject.getOption は呼べても、返るトラック一覧が空（または使えず）、切り替えできない（2.5.1）。
+    const getURL = (chrome.runtime && chrome.runtime.getURL) || (typeof browser !== "undefined" && browser.runtime && browser.runtime.getURL);
+    const inExtension = typeof getURL === "function";
+    if (!inExtension) {
+      const direct = pagePlayer();
+      if (direct) return Promise.resolve(runCap(direct, op, track));
+    }
     return new Promise((resolve) => {
       const id = ++capReqId;
       const timer = setTimeout(() => {
         window.removeEventListener("message", onMsg);
         resolve({ ok: false });
-      }, 400);
+      }, 800);
       function onMsg(event) {
         if (event.source !== window || !event.data || event.data.source !== "ytic-cap-res" || event.data.id !== id) return;
         clearTimeout(timer);
@@ -1032,7 +1038,7 @@
     }
   });
 
-  document.addEventListener(
+  window.addEventListener(
     "keydown",
     (event) => {
       if (state.enabled === true && state.posKeysOn && watched.size && !event.isComposing) {

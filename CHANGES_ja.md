@@ -1,3 +1,14 @@
+# YouTube inverted color subtitle 2.5.1 変更点
+
+2.5.0 の「X で字幕の言語を切り替える」が、本物の拡張として入れたときに効かない不具合の修正です。
+
+## 言語切り替えが、拡張の隔離空間では動かなかった
+- 原因: ページ側の `movie_player.getOption` を、Firefox の `wrappedJSObject` 経由で content script から直接呼んでいた。呼び出し自体は成功するが、返ってくるトラック一覧が空（または使えない）ため、どの言語にも切り替えられなかった。テストではページと同じ空間にスクリプトを足していたので、この経路を通らず気付かなかった。
+- 修正: 拡張として動いているときは、必ず用意してあるページスクリプト（`page.js`）経由で `getOption` / `setOption` を呼ぶ。キー待ち受けも `window` のキャプチャ段階に移し、YouTube 本体より先に受け取れるようにした。
+
+## 注意
+- 確認はテストページ（`tests/test248.mjs`、`tests/test250.mjs`、本物の拡張として読み込む `tests/test251.mjs`）と、実際の YouTube で行いました。
+
 # YouTube inverted color subtitle 2.5.0 変更点
 
 2.4.8 に、字幕の言語切り替えと、高さキーのオン／オフを足しました。
