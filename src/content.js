@@ -1,5 +1,5 @@
-/* 字幕の色を反転 2.5.1
- * - 字幕の言語（2.5.0 / 2.5.1）: X（変更可）で、選んだ言語（投稿者字幕 → 自動生成 → 自動翻訳の順）と「オフ」を順に切り替える。
+/* 字幕の色を反転 2.5.2
+ * - 字幕の言語（2.5.0〜2.5.2）: X（変更可）で、選んだ言語（投稿者字幕 → 自動生成 → 自動翻訳の順）と「オフ」を順に切り替える。
  *   ページ側の movie_player（getOption / setOption）は、必ず短いページスクリプト経由で呼ぶ（拡張の隔離空間から wrappedJSObject で直接呼ぶと、トラック一覧が空になる）。
  * - 字幕の高さ（2.4.7）: ドラッグした後でも、ポップアップ（またはキー）で高さを変えたら、ドラッグした位置の
  *   字幕を選んだ段階へ移す（「保持」）。もう一度ドラッグすると、またドラッグした位置が優先される。
@@ -803,15 +803,49 @@
     return null;
   }
 
+  function optionList(player) {
+    let list = [];
+    try {
+      const asr = player.getOption("captions", "tracklist", { includeAsr: true });
+      if (Array.isArray(asr) && asr.length) list = asr;
+    } catch (e) { /* ignore */ }
+    if (!list.length) {
+      try {
+        const raw = player.getOption("captions", "tracklist");
+        if (Array.isArray(raw) && raw.length) list = raw;
+      } catch (e) { /* ignore */ }
+    }
+    return list || [];
+  }
+
   function runCap(player, op, track) {
     try {
       if (typeof player.loadModule === "function") player.loadModule("captions");
       if (op === "list") {
+        let list = optionList(player);
+        let langs = [];
+        try { langs = player.getOption("captions", "translationLanguages") || []; } catch (e) { langs = []; }
+        if (!list.length) {
+          try {
+            const pr = (typeof player.getPlayerResponse === "function" && player.getPlayerResponse()) || window.ytInitialPlayerResponse;
+            const cap = pr && pr.captions && pr.captions.playerCaptionsTracklistRenderer;
+            if (cap && cap.captionTracks && cap.captionTracks.length) {
+              list = cap.captionTracks.map((t) => ({
+                languageCode: t.languageCode,
+                languageName: (t.name && (t.name.simpleText || t.name)) || t.languageName || "",
+                kind: t.kind || "",
+                vss_id: t.vssId || t.vss_id || "",
+                is_translateable: t.isTranslatable !== false,
+              }));
+            }
+            if ((!langs || !langs.length) && cap && cap.translationLanguages) langs = cap.translationLanguages;
+          } catch (e) { /* ignore */ }
+        }
         return {
           ok: true,
-          list: player.getOption("captions", "tracklist") || [],
+          list: list || [],
           track: player.getOption("captions", "track") || {},
-          langs: player.getOption("captions", "translationLanguages") || [],
+          langs: langs || [],
         };
       }
       if (op === "set") {
@@ -840,7 +874,7 @@
       const timer = setTimeout(() => {
         window.removeEventListener("message", onMsg);
         resolve({ ok: false });
-      }, 800);
+      }, 2500);
       function onMsg(event) {
         if (event.source !== window || !event.data || event.data.source !== "ytic-cap-res" || event.data.id !== id) return;
         clearTimeout(timer);
@@ -860,7 +894,7 @@
     function readList(left) {
       return capRequest("list").then((data) => {
         if (data && data.ok && ((data.list && data.list.length) || left <= 1)) return data;
-        return new Promise((resolve) => setTimeout(resolve, 200)).then(() => readList(left - 1));
+        return new Promise((resolve) => setTimeout(resolve, 300)).then(() => readList(left - 1));
       });
     }
     readList(4).then((data) => {
@@ -876,12 +910,16 @@
         cycling = false;
         return;
       }
+      // トラック一覧が取れないと、どの言語も解決できず「オフ」だけが残る（2.5.1）。
+      // 一覧が空のときはオフへ落とさず、言語が選べるときだけ切り替える。
+      const listReady = list.length > 0 || !!(current && current.languageCode);
       const from = matchCycleIndex(cycle, current);
       const tries = [];
       for (let i = 1; i <= cycle.length; i++) {
         const entry = cycle[(from + i) % cycle.length];
         const resolved = resolveEntry(entry, list, langs);
         if (!resolved.ok) continue;
+        if (entry === "off" && !listReady) continue;
         tries.push({ entry: entry, track: resolved.track });
       }
       function applyNext(index) {

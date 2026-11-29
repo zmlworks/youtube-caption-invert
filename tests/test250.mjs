@@ -217,6 +217,48 @@ const badge = (page) => page.evaluate(() => {
   await page.close();
 }
 
+{ // I) トラック一覧が空ならオフへ落とさない。バッジはプレーヤー中央
+  const page = await open({ settingsRev: 1, enabled: true, mode: "invert", lang: "ja" });
+  await page.evaluate(() => {
+    window.ytCap.list = [];
+    window.ytCap.track = {};
+    ytClear && ytClear();
+  });
+  await key(page, "x");
+  await page.waitForTimeout(300);
+  const c1 = await cap(page);
+  const b1 = await badge(page);
+  check("I1 empty list: X does not land on オフ", !c1.track.languageCode && b1 === "", { c1, b1 });
+  await page.evaluate(() => {
+    window.ytCap.list = [
+      { languageCode: "ja", languageName: "Japanese", kind: "", is_translateable: true, is_default: true, vss_id: ".ja" },
+      { languageCode: "en", languageName: "English", kind: "asr", is_translateable: true, vss_id: "a.en" }
+    ];
+    window.ytCap.track = { languageCode: "ja", languageName: "Japanese", kind: "", vss_id: ".ja" };
+    ytShow("caption", 20);
+  });
+  await key(page, "e");
+  await page.waitForTimeout(80);
+  const pos = await page.evaluate(() => {
+    const badge = document.querySelector(".ytic-badge");
+    const player = document.getElementById("movie_player");
+    if (!badge || !player) return null;
+    const br = badge.getBoundingClientRect();
+    const pr = player.getBoundingClientRect();
+    const cs = getComputedStyle(badge);
+    return {
+      text: badge.textContent,
+      on: badge.classList.contains("ytic-badge-on"),
+      dx: (br.left + br.width / 2) - (pr.left + pr.width / 2),
+      dy: (br.top + br.height / 2) - (pr.top + pr.height / 2),
+      top: cs.top,
+      left: cs.left,
+    };
+  });
+  check("I2 height badge centered on player", pos && pos.on && Math.abs(pos.dx) <= 8 && Math.abs(pos.dy) <= 8, pos);
+  await page.close();
+}
+
 console.log(JSON.stringify(R, null, 1));
 console.log(ok ? "ALL PASS" : "SOME FAILED");
 await browser.close();

@@ -192,12 +192,12 @@ html.ytic-on[data-ytic-hold="8"] .caption-window[data-ytic-held]:not([style*="ma
 html.ytic-on[data-ytic-hold="9"] .caption-window[data-ytic-held]:not([style*="max-height"]) { bottom: auto !important; top: 11% !important; }
 html.ytic-on[data-ytic-hold="10"] .caption-window[data-ytic-held]:not([style*="max-height"]) { bottom: auto !important; top: 2% !important; }
 
-/* キーで高さを変えたときの小さな表示（2.4.7）。プレーヤーの上端中央に 1 秒だけ出る。 */
+/* キーで言語や高さを変えたときの小さな表示。プレーヤーの中央に 1 秒だけ出る。 */
 .ytic-badge {
   position: absolute;
-  top: 12px;
+  top: 50%;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate(-50%, -50%);
   z-index: 75;
   padding: 3px 10px;
   border-radius: 6px;

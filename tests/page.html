@@ -29,12 +29,17 @@ window.ytClear = function () { document.getElementById("ytp-caption-window-conta
 
 window.ytCap = (function () {
   const player = document.getElementById("movie_player");
+  const capMode = new URLSearchParams(location.search).get("cap") || "";
+  const fullList = [
+    { languageCode: "ja", languageName: "Japanese", displayName: "日本語", kind: "", is_translateable: true, is_default: true, vss_id: ".ja" },
+    { languageCode: "en", languageName: "English", displayName: "English", kind: "asr", is_translateable: true, vss_id: "a.en" }
+  ];
+  const asrList = [
+    { languageCode: "en", languageName: "English (auto-generated)", displayName: "English (auto-generated)", kind: "asr", is_translateable: true, vss_id: "a.en" }
+  ];
   const state = {
-    list: [
-      { languageCode: "ja", languageName: "Japanese", displayName: "日本語", kind: "", is_translateable: true, is_default: true, vss_id: ".ja" },
-      { languageCode: "en", languageName: "English", displayName: "English", kind: "asr", is_translateable: true, vss_id: "a.en" }
-    ],
-    track: { languageCode: "ja", languageName: "Japanese", kind: "", vss_id: ".ja" },
+    list: capMode === "empty" ? [] : (capMode === "asr" || capMode === "pr" ? asrList : fullList),
+    track: capMode ? {} : { languageCode: "ja", languageName: "Japanese", kind: "", vss_id: ".ja" },
     langs: [
       { languageCode: "en", languageName: "English" },
       { languageCode: "ja", languageName: "Japanese" },
@@ -42,15 +47,44 @@ window.ytCap = (function () {
       { languageCode: "zh-Hans", languageName: "Chinese (Simplified)" }
     ]
   };
+  if (capMode) {
+    const btn = player.querySelector(".ytp-subtitles-button");
+    if (btn) btn.setAttribute("aria-pressed", "false");
+  }
   player.loadModule = function (name) { player.__module = name; };
-  player.getOption = function (mod, opt) {
+  player.getOption = function (mod, opt, extra) {
     if (mod !== "captions") return;
-    if (opt === "tracklist") return state.list;
+    if (opt === "tracklist") {
+      if (capMode === "pr" || capMode === "empty") return [];
+      if (capMode === "asr" && !(extra && extra.includeAsr)) return [];
+      return state.list;
+    }
     if (opt === "track") return state.track;
-    if (opt === "translationLanguages") return state.langs;
+    if (opt === "translationLanguages") return (capMode === "pr" || capMode === "empty") ? [] : state.langs;
   };
   player.setOption = function (mod, opt, val) {
-    if (mod === "captions" && opt === "track") state.track = val || {};
+    if (mod === "captions" && opt === "track") {
+      state.track = val || {};
+      const btn = player.querySelector(".ytp-subtitles-button");
+      if (btn) btn.setAttribute("aria-pressed", state.track.languageCode ? "true" : "false");
+    }
+  };
+  player.getPlayerResponse = function () {
+    if (capMode !== "pr") return null;
+    return {
+      captions: {
+        playerCaptionsTracklistRenderer: {
+          captionTracks: [
+            { languageCode: "ja", name: { simpleText: "Japanese" }, kind: "", vssId: ".ja", isTranslatable: true, isDefault: true },
+            { languageCode: "en", name: { simpleText: "English" }, kind: "asr", vssId: "a.en", isTranslatable: true }
+          ],
+          translationLanguages: [
+            { languageCode: "en", languageName: { simpleText: "English" } },
+            { languageCode: "ja", languageName: { simpleText: "Japanese" } }
+          ]
+        }
+      }
+    };
   };
   return state;
 })();
